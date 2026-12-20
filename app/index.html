@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Área do cliente · CM Arquitetura e Interiores</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121212);--ink:light-dark(#111111,#f2f2f2);--muted:light-dark(#585858,#a9a9a9);
+--band:light-dark(#f2f0eb,#1c1b19);--line:light-dark(#dcd8cf,#34322f);--card:light-dark(#ffffff,#191919);
+--acc:light-dark(#1f4fd1,#86a6ff);--acc-ink:light-dark(#ffffff,#0d1530);--acc-soft:light-dark(#e8eefc,#1b2440);
+--ok:light-dark(#1d7346,#62c58f);--ok-soft:light-dark(#e6f3ec,#15291e);
+--warn:light-dark(#9a5300,#f0aa55);--warn-soft:light-dark(#fbf0e2,#2c2114);
+--room:light-dark(#faf9f6,#1e1e1e);--w1:light-dark(#eeebe5,#2a2926);--w2:light-dark(#e2ded6,#33312d);--fl:light-dark(#d9c7ad,#4a3f31);--wood:light-dark(#b8936a,#7d6346)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;color:var(--ink);margin:0;line-height:1.12}
+h1{font-size:clamp(26px,5vw,38px);font-weight:700}
+h2{font-size:clamp(20px,3.2vw,25px);font-weight:600}
+h3{font-size:17px;font-weight:600}
+p{margin:0}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px}
+header{background:var(--band);border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-block:14px}
+.brand{font-family:Archivo,sans-serif;font-weight:700;font-size:20px}
+.brand small{display:block;font:500 13px Inter,sans-serif;color:var(--muted)}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+.seg a{display:flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:600;font-size:15px}
+.seg a[aria-current=page]{background:var(--ink);color:var(--bg)}
+.note{font-size:13px;color:var(--muted)}
+main{padding-block:22px 48px}
+.hello{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px 20px;margin-bottom:18px}
+.hello p{color:var(--muted)}
+.sim{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted);font-weight:500;margin:0}
+.sim select{min-height:40px;width:auto;padding:6px 10px}
+.grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start}.grid.arq{grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.status{border-width:2px;padding:20px}
+.status.cliente{border-color:var(--acc);background:var(--acc-soft)}
+.status.arquiteta{border-color:var(--warn);background:var(--warn-soft)}
+.status.ok{border-color:var(--ok);background:var(--ok-soft)}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;margin-bottom:10px;background:var(--card);border:1px solid var(--line)}
+.status.cliente .tag{color:var(--acc)}.status.arquiteta .tag{color:var(--warn)}.status.ok .tag{color:var(--ok)}
+.status h2{margin-bottom:8px}
+.status p+p{margin-top:8px}
+.next{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:15px}
+.next b{display:block;font-size:13px;color:var(--muted);font-weight:600}
+blockquote{margin:10px 0 0;padding:10px 12px;border-left:3px solid var(--warn);background:var(--card);border-radius:6px;font-size:15px}
+figure{margin:12px 0 0}
+figure .img{background:var(--room);border:1px solid var(--line);border-radius:10px;color:var(--ink);overflow:hidden}
+figure svg,figure img{display:block;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--muted);margin-top:6px}
+.vhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;align-items:baseline}
+.vhead span{font-size:14px;color:var(--muted)}
+ol.changes{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+ol.changes li{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-size:13px;font-weight:700;display:grid;place-items:center;margin-top:1px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.btn{min-height:48px;padding:0 20px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.btn.dark{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn.sm{min-height:44px;padding:0 14px;font-size:15px}
+.btn.link{border:0;background:none;padding:0 4px;min-height:44px;text-decoration:underline;color:var(--muted);font-weight:500}
+.actions .btn{flex:1 1 200px}
+.steps{list-style:none;margin:12px 0 0;padding:0}
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;position:relative;padding-bottom:16px}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--line)}
+.dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:13px;font-weight:700;z-index:1}
+.steps .done .dot{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.steps .now .dot{border-color:var(--acc);color:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+.steps .done:not(:last-child)::after{background:var(--ink)}
+.steps b{display:block;font-weight:600}
+.steps small{display:block;color:var(--muted);font-size:14px}
+.steps .now>div>b{color:var(--acc)}
+.steps .extra{margin-top:6px;font-size:14px;display:grid;gap:2px}
+.steps .extra span b{display:inline;color:var(--ink)}
+.hist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+.hist li{font-size:15px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.hist li:last-child{border:0;padding:0}
+.hist time{display:block;font-size:13px;color:var(--muted)}
+.stack{display:grid;gap:18px}
+label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.field{margin-top:14px}
+.field small{display:block;font-size:13px;color:var(--muted);margin-top:4px;font-weight:400}
+input[type=text],input[type=date],select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+textarea{min-height:90px;resize:vertical}
+input[type=file]{width:100%;font-size:15px}
+.choice{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.choice label,.checks label{display:flex;gap:10px;align-items:center;min-height:46px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-weight:500;margin:0;cursor:pointer;background:var(--bg);font-size:15px}
+.choice input,.checks input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.choice label:has(input:checked),.checks label:has(input:checked){border-color:var(--acc);background:var(--acc-soft)}
+.checks{display:grid;gap:8px}
+.checks.cols{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.done-sub label:has(input:checked){border-color:var(--line);background:var(--bg);text-decoration:line-through;color:var(--muted)}
+fieldset{border:0;padding:0;margin:14px 0 0}
+legend{font-weight:600;font-size:15px;margin-bottom:6px;padding:0}
+.msg{margin-top:12px;font-size:15px;font-weight:600;color:var(--ok)}
+.warnmsg{margin-top:10px;font-size:14px;color:var(--warn)}
+.list{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:8px}
+.list button{width:100%;text-align:start;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:15px}
+.list button[aria-pressed=true]{border:2px solid var(--ink)}
+.pill{font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.pill.c{background:var(--acc-soft);color:var(--acc)}.pill.a{background:var(--warn-soft);color:var(--warn)}.pill.o{background:var(--ok-soft);color:var(--ok)}
+.files{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.files li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+.fgroup{margin-top:12px;font-size:15px;color:var(--muted)}
+.path{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.path li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+.path li .n{font-weight:700;font-family:Archivo,sans-serif}
+.path li small{display:block;color:var(--muted);font-size:13px}
+.path li.now{border:2px solid var(--acc)}
+.path li.off{opacity:.5;border-style:dashed}
+dialog{border:1px solid var(--line);border-radius:14px;padding:22px;max-width:460px;width:calc(100% - 32px);background:var(--card);color:var(--ink)}
+dialog.big{max-width:860px}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog h2{margin-bottom:10px}
+dialog p{color:var(--muted)}
+dialog .actions .btn{flex:1 1 150px}
+footer{border-top:1px solid var(--line);padding-block:16px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}
+[hidden]{display:none!important}
+
+.brand a{color:inherit;text-decoration:none}
+.menu{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.menu .quem{font-size:14px;color:var(--muted);margin-right:4px}
+.seg button{display:flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;border:0;background:none;color:var(--muted);font-weight:600;font-size:15px}
+.seg button[aria-current=page]{background:var(--ink);color:var(--bg)}
+input[type=email],input[type=password],input[type=url]{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.login{max-width:420px;margin:30px auto}
+.login h1{margin-bottom:6px}
+.erro{color:light-dark(#a32020,#ff8a8a);font-size:15px;margin-top:12px}
+.aviso{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-size:15px;font-weight:500;z-index:50;box-shadow:0 6px 24px rgb(0 0 0/.25)}
+.aviso.erro{background:light-dark(#a32020,#ff8a8a);color:light-dark(#fff,#1a0000)}
+body.carregando{cursor:progress}
+body.carregando main{opacity:.65;pointer-events:none}
+.dica{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+.senha{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;background:var(--card);padding:2px 10px;border-radius:8px;border:1px solid var(--line)}
+.perigo{color:light-dark(#a32020,#ff8a8a)}
+.faixa{background:var(--band);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:15px}
+figcaption a{color:inherit}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
+.vazio p{margin-top:8px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand"><a href="../">CM Arquitetura e Interiores</a><small>Área do cliente</small></div>
+    <div class="menu" id="menu" hidden>
+      <nav class="seg" id="abas" aria-label="Escolher visão" hidden>
+        <button type="button" id="aba-painel" aria-current="page">Painel</button>
+        <button type="button" id="aba-cliente">Ver como o cliente</button>
+      </nav>
+      <span class="quem" id="quem"></span>
+      <button class="btn sm" type="button" id="b-senha">Minha senha</button>
+      <button class="btn sm" type="button" id="b-sair">Sair</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="tela-login">
+    <div class="card login">
+      <h1>Entrar</h1>
+      <p class="note">Use o e-mail e a senha que a Carol enviou para você.</p>
+      <form id="f-login">
+        <div class="field"><label for="l-email">E-mail</label><input type="email" id="l-email" autocomplete="username" required></div>
+        <div class="field"><label for="l-senha">Senha</label><input type="password" id="l-senha" autocomplete="current-password" required></div>
+        <div class="actions"><button class="btn dark" type="submit" id="b-entrar">Entrar</button></div>
+        <button class="btn link" type="button" id="b-esqueci">Esqueci a senha</button>
+        <p class="erro" id="login-erro" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+  <section id="tela-app" hidden>
+    <div id="v-cliente" aria-label="Tela do cliente"></div>
+    <div id="v-arquiteta" aria-label="Tela da arquiteta" hidden></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="note">CM Arquitetura e Interiores · Marabá/PA</p>
+  </div>
+</footer>
+
+<div id="aviso" class="aviso" role="status" hidden></div>
+
+<dialog id="dlg">
+  <h2 id="dlg-titulo"></h2>
+  <p id="dlg-texto"></p>
+  <div class="actions">
+    <button class="btn" type="button" id="dlg-voltar">Voltar</button>
+    <button class="btn primary" type="button" id="dlg-ok">Confirmar</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-senha">
+  <h2>Trocar minha senha</h2>
+  <form id="f-senha">
+    <div class="field"><label for="s-nova">Nova senha</label><input type="password" id="s-nova" autocomplete="new-password"></div>
+    <div class="field"><label for="s-rep">Repita a nova senha</label><input type="password" id="s-rep" autocomplete="new-password"></div>
+    <p class="erro" id="s-erro" hidden></p>
+    <div class="actions"><button class="btn" type="button" id="s-voltar">Voltar</button><button class="btn dark" type="submit">Salvar senha</button></div>
+  </form>
+</dialog>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
+import { CONFIG } from './config.js';
+import { iniciar } from './app.js';
+iniciar(createClient(CONFIG.url, CONFIG.chave));
+</script>
+</body>
+</html>
