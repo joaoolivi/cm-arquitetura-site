@@ -247,7 +247,23 @@ function docsClienteHTML(p){
 function driveLinhaHTML(p){
   const noSite = (p.docs||[]).filter(d => d.onde === 'site').length;
   if (!DRIVE || DRIVE.erro) return `<p class="note">Não consegui ver agora a ligação com o Google Drive. Os arquivos ficam guardados no site.</p>`;
-  if (!DRIVE.configurado) return `<p class="note">Os arquivos ficam guardados no site por enquanto. A ligação com o Google Drive da CM está pronta e falta autorizar a conta Google.</p>`;
+  if (!DRIVE.configurado) return `<p class="note">Os arquivos ficam guardados no site por enquanto. Para eles irem direto para o seu Google Drive, faça a configuração abaixo uma vez só.</p>
+    <details class="config"${drafts['g-id'] ? ' open' : ''}><summary>Ligar o seu Google Drive (passo a passo)</summary>
+      <ol class="passos">
+        <li><b>Crie o projeto no Google</b><span>Abra <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a> com a conta Google onde quer guardar os arquivos e crie um projeto, por exemplo “Site CM”. É gratuito.</span></li>
+        <li><b>Ative o Google Drive</b><span>Em APIs e serviços, abra Biblioteca, procure “Google Drive API” e clique em Ativar.</span></li>
+        <li><b>Configure a tela de autorização</b><span>Em Google Auth Platform (ou Tela de consentimento OAuth), escolha Externo, nome “CM Arquitetura e Interiores” e o seu e-mail. Em Público, clique em Publicar app, para a ligação não expirar em 7 dias.</span></li>
+        <li><b>Crie a credencial</b><span>Em Clientes (ou Credenciais), crie um cliente OAuth do tipo Aplicativo da Web. Em URIs de redirecionamento autorizados, cole este endereço:</span>
+          <input type="text" readonly class="copiar" value="${esc(DRIVE.redirect || '')}" aria-label="Endereço de redirecionamento"></li>
+        <li><b>Cole aqui o que o Google mostrar</b>
+          <form id="f-gconfig">
+            <div class="field"><label for="g-id">ID do cliente</label><input type="text" id="g-id" data-d autocomplete="off" spellcheck="false" placeholder="termina em .apps.googleusercontent.com"></div>
+            <div class="field"><label for="g-sec">Chave secreta do cliente</label><input type="password" id="g-sec" autocomplete="off" spellcheck="false">
+              <small>Fica guardada só no servidor do site. Ninguém vê depois de salvar.</small></div>
+            <div class="actions"><button class="btn dark" type="submit">Salvar</button></div>
+          </form></li>
+        <li><b>Ligue o Drive</b><span>Depois de salvar, aparece o botão Ligar ao Google Drive. Escolha a conta e clique em Permitir. Se o Google avisar que o app não foi verificado, é o app da CM: clique em Avançado e continue.</span></li>
+      </ol></details>`;
   if (!DRIVE.ligado) return `<p class="note">Os arquivos ficam guardados no site por enquanto. Ligue o Google Drive da CM para eles irem direto para lá.</p>
     <div class="actions"><button class="btn" type="button" id="b-drive-ligar">Ligar ao Google Drive</button></div>`;
   return `<p class="note">Ligado ao Google Drive${DRIVE.email ? ' de ' + esc(DRIVE.email) : ''}. Os arquivos vão para a pasta CM Arquitetura e Interiores (site), uma subpasta por projeto. O cliente abre pelo site, sem acesso ao seu Drive.</p>
@@ -366,6 +382,14 @@ function ligarDocs(p){
         if (r.caminhos?.length) await sb.storage.from('documentos').remove(r.caminhos);
         if (r.drive_ids?.length) await funcao('lixeira', {drive_ids:r.drive_ids}).catch(() => {});
       }, 'Documento excluído.')); });
+  const fg = $('f-gconfig');
+  if (fg) fg.onsubmit = ev => {
+    ev.preventDefault(); const id = $('g-id').value.trim(); const sec = $('g-sec').value.trim();
+    if (!/\.apps\.googleusercontent\.com$/.test(id)) { aviso('O ID do cliente termina em .apps.googleusercontent.com. Confira se copiou inteiro.', true); $('g-id').focus(); return; }
+    if (!sec) { aviso('Cole a chave secreta do cliente.', true); $('g-sec').focus(); return; }
+    acao(async () => { await funcao('configurar', {client_id:id, client_secret:sec}); delete drafts['g-id']; await carregarDrive(); }, 'Configuração salva. Agora clique em Ligar ao Google Drive.');
+  };
+  doc.querySelectorAll('input.copiar').forEach(i => i.onclick = () => i.select());
   const bl = $('b-drive-ligar');
   if (bl) bl.onclick = async () => { try { const r = await funcao('ligar'); win.location.href = r.url; } catch (e) { aviso(erroTexto(e), true); } };
   const bdl = $('b-drive-desligar');
