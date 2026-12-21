@@ -150,6 +150,21 @@ body.carregando main{opacity:.65;pointer-events:none}
 figcaption a{color:inherit}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
 .vazio p{margin-top:8px;color:var(--muted)}
+/* Contratos e documentos */
+.passos{margin:14px 0 0;padding-left:22px;display:grid;gap:14px}
+.passos li{font-size:15px}
+.passos li>b{display:block;font-size:16px;margin-bottom:2px}
+.passos .actions{margin-top:10px}
+.passos .field{margin-top:8px}
+.bts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.docs{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+.docs .doc{padding:12px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+.docs .doc p{margin-top:4px}
+.docs .doc .actions{margin-top:10px}
+.docs .doc .actions .btn{flex:0 1 auto}
+.dh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.legal{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+input[type=file]{padding:10px;border:1px dashed var(--line);border-radius:10px;background:var(--bg)}
 </style>
 </head>
 <body>
@@ -219,7 +234,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
 import { CONFIG } from './config.js';
 import { iniciar } from './app.js';
-iniciar(createClient(CONFIG.url, CONFIG.chave));
+iniciar(createClient(CONFIG.url, CONFIG.chave), document, window, CONFIG);
 </script>
 </body>
 </html>

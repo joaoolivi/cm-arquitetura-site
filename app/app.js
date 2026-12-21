@@ -1,6 +1,6 @@
 // CM Arquitetura e Interiores · área do cliente · v1 (20/12/2026)
 // Telas reaproveitadas da tela de teste aprovada pela Carol; dados no Supabase.
-export function iniciar(sb, doc = document, win = window) {
+export function iniciar(sb, doc = document, win = window, cfg = {}) {
 const $ = id => doc.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const p2 = n => String(n).padStart(2, '0');
@@ -15,6 +15,10 @@ function erroTexto(e){ const m = (e && (e.message || e.error_description)) || St
 let ETAPAS = [], ESCOPO = {}, TIPOS = {}, ARQ = 'Carol';
 let EU = null, LISTA = [], ULT = {}, P = null, sel = null;
 let aba = 'painel', novo = false, drafts = {}, pendente = null, ocupado = false, senhaMostrada = null;
+let CONTR = {}, DRIVE = null, abertoFora = null;
+const LIMITE = 25 * 1024 * 1024;
+const ASSINADOR = 'https://assinador.iti.br/';
+const VALIDADOR = 'https://validar.iti.gov.br/';
 
 /* ---------- Dados ---------- */
 async function carregarBase(){
@@ -30,17 +34,20 @@ async function carregarLista(){
   LISTA = await q(sb.from('projetos').select('id,cliente_nome,cliente_email,cliente_id,imovel,tipo,escopo,obra,contrato_em,etapa,recebido_em').order('criado_em'));
   const vs = await q(sb.from('versoes').select('projeto_id,numero,status').order('numero'));
   ULT = {}; for (const v of vs) ULT[v.projeto_id] = v.status;
+  const cs = await q(sb.from('documentos').select('projeto_id,status').eq('tipo', 'contrato'));
+  CONTR = {}; for (const c of cs) (CONTR[c.projeto_id] ||= []).push(c.status);
   if (!LISTA.find(x => x.id === sel)) sel = LISTA[0]?.id || null;
 }
 async function carregarProjeto(){
   const r = LISTA.find(x => x.id === sel); if (!r) { P = null; return; }
   const arqt = EU.papel === 'arquiteta';
-  const [vs, as, ns, hs, fs] = await Promise.all([
+  const [vs, as, ns, hs, fs, ds] = await Promise.all([
     q(sb.from('versoes').select('*').eq('projeto_id', r.id).order('numero')),
     q(sb.from('arquivos').select('*').eq('projeto_id', r.id).order('liberado_em')),
     q(sb.from('novidades').select('*').eq('projeto_id', r.id).order('criada_em')),
     q(sb.from('historico').select('*').eq('projeto_id', r.id).order('quando', {ascending:false}).order('id', {ascending:false})),
-    arqt ? q(sb.from('subtarefas_feitas').select('etapa,item').eq('projeto_id', r.id)) : Promise.resolve([])
+    arqt ? q(sb.from('subtarefas_feitas').select('etapa,item').eq('projeto_id', r.id)) : Promise.resolve([]),
+    q(sb.from('documentos').select('*').eq('projeto_id', r.id).order('enviado_em'))
   ]);
   const arquivos = as.map(a => ({id:a.id, etapa:a.etapa-1, versao:a.versao_id, nome:a.nome, link:a.link, data:fmtD(a.liberado_em)}));
   P = {id:r.id, cliente:r.cliente_nome, email:r.cliente_email, temAcesso:!!r.cliente_id, imovel:r.imovel, tipo:r.tipo,
@@ -51,7 +58,10 @@ async function carregarProjeto(){
       resp: v.resp_via ? {quem:v.resp_quem, quando: v.resp_via==='app' ? fmt(v.resp_quando) : fmtD(v.resp_quando), via:v.resp_via, obs:v.resp_obs} : null})),
     novidades: ns.map(n => ({etapa:n.etapa-1, q:fmt(n.criada_em), t:n.texto})),
     hist: hs.map(h => ({q:fmt(h.quando), t:h.texto})),
-    feito: Object.fromEntries(fs.map(f => [`${f.etapa-1}|${f.item}`, 1]))};
+    feito: Object.fromEntries(fs.map(f => [`${f.etapa-1}|${f.item}`, 1])),
+    docs: ds.map(d => ({id:d.id, tipo:d.tipo, titulo:d.titulo, nome:d.nome_arquivo, mime:d.mime, tamanho:d.tamanho, onde:d.onde, caminho:d.caminho,
+      data:fmt(d.enviado_em), status:d.status, assinadoDoc:d.assinado_doc, assinadoPor:d.assinado_por, via:d.assinado_via,
+      assinadoEm: d.assinado_via === 'app' ? fmt(d.assinado_em) : fmtD(d.assinado_em), tem:d.tem_assinatura, conferido:fmt(d.conferido_em)}))};
 }
 async function recarregar(){ await carregarLista(); await carregarProjeto(); render(); }
 async function acao(fn, msgOk){
@@ -145,6 +155,231 @@ function arquivosHTML(p, cliente){
 }
 const histHTML = p => p.hist.length ? `<ul class="hist">${p.hist.map(h => `<li><time>${esc(h.q)}</time>${esc(h.t)}</li>`).join('')}</ul>` : '<p class="note" style="margin-top:8px">Sem registros ainda.</p>';
 
+/* ---------- Contratos e documentos (Storage do site ou Google Drive da arquiteta) ---------- */
+const contratos = p => (p.docs||[]).filter(d => d.tipo === 'contrato');
+const docsArquivo = p => (p.docs||[]).filter(d => d.tipo === 'arquivo');
+const docPorId = (p,id) => (p.docs||[]).find(d => d.id === id);
+const contratoPendente = p => contratos(p).find(d => d.status === 'aguardando');
+function tamanhoTxt(b){ if (!b) return ''; return b >= 1048576 ? `${(b/1048576).toFixed(1).replace('.',',')} MB` : `${Math.max(1, Math.round(b/1024))} KB`; }
+function nomeDoc(d){ return d.tipo === 'arquivo' ? d.nome : `${d.titulo}.pdf`.replace(/(\.pdf)+$/i, '.pdf'); }
+async function funcao(acao, corpo = {}, comoArquivo = false){
+  const {data} = await sb.auth.getSession();
+  const token = data?.session?.access_token;
+  if (!token) throw new Error('Entre de novo no site.');
+  const base = cfg.url || sb.supabaseUrl || '';
+  const r = await win.fetch(`${base}/functions/v1/drive`, {method:'POST',
+    headers:{Authorization:`Bearer ${token}`, apikey:cfg.chave || '', 'Content-Type':'application/json'}, body: JSON.stringify({acao, ...corpo})});
+  if (comoArquivo && r.ok) return r.blob();
+  let j = {}; try { j = await r.json(); } catch { /* sem corpo */ }
+  if (!r.ok || j.erro) throw new Error(j.erro || `Falha ao falar com o servidor (${r.status}).`);
+  return j;
+}
+async function carregarDrive(){
+  try { DRIVE = await funcao('estado'); } catch { DRIVE = {erro:true}; }
+}
+async function temAssinaturaDigital(file){
+  try { const t = new TextDecoder('latin1').decode(await file.arrayBuffer()); return /\/ByteRange\s*\[/.test(t); } catch { return null; }
+}
+function extensao(nome){ const m = String(nome).toLowerCase().match(/\.([a-z0-9]{1,8})$/); return m ? '.' + m[1] : ''; }
+async function subirArquivo(projeto, file, assinado){
+  if (!file) throw new Error('Escolha o arquivo.');
+  if (file.size > LIMITE) throw new Error('O arquivo passa de 25 MB. Reduza o tamanho ou divida em partes.');
+  const id = win.crypto?.randomUUID ? win.crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+  const caminho = `${projeto}/${assinado ? 'assinados/' : ''}${id}${extensao(file.name)}`;
+  await q(sb.storage.from('documentos').upload(caminho, file, {contentType: file.type || 'application/octet-stream', upsert:false}));
+  return caminho;
+}
+async function levarAoDrive(ids){
+  try { const r = await funcao('enviar', {ids}); return r.ok && (r.resultados||[]).every(x => x.ok); } catch { return false; }
+}
+async function abrirDoc(d, baixar){
+  const nome = nomeDoc(d);
+  const janela = baixar ? null : win.open('', '_blank');
+  try {
+    let url;
+    if (d.onde === 'drive') url = win.URL.createObjectURL(await funcao('baixar', {id:d.id}, true));
+    else url = (await q(sb.storage.from('documentos').createSignedUrl(d.caminho, 300, baixar ? {download:nome} : undefined))).signedUrl;
+    if (baixar) { const a = doc.createElement('a'); a.href = url; a.download = nome; doc.body.appendChild(a); a.click(); a.remove(); }
+    else if (janela) janela.location.href = url;
+    else win.location.href = url;
+  } catch (e) { janela && janela.close(); aviso(erroTexto(e), true); }
+}
+function legalHTML(){
+  return `<p class="note legal">A assinatura gov.br é uma assinatura eletrônica avançada, com validade reconhecida em atos com o governo. Entre particulares, ela vale quando as partes aceitam esse meio. Antes de usar com clientes, confirme com o advogado da CM o texto do contrato e a cláusula que aceita a assinatura pelo gov.br.</p>`;
+}
+
+// Cliente: card de ação quando há contrato para assinar
+function contratoClienteHTML(p, previa){
+  const c = contratoPendente(p); if (!c) return '';
+  return `<div class="card status cliente" role="status"><span class="tag">Sua vez</span>
+    <h2>Assine o ${esc(c.titulo)} pelo gov.br</h2>
+    <p>A ${esc(ARQ)} enviou o contrato em ${esc(c.data)}. São três passos.</p>
+    <ol class="passos">
+      <li><b>Baixe o contrato</b><div class="actions"><button class="btn" type="button" data-baixar="${esc(c.id)}">Baixar o contrato (PDF)</button></div></li>
+      <li><b>Assine no gov.br</b><span>Entre com a sua conta gov.br (nível prata ou ouro), adicione o PDF, toque no lugar da assinatura, escolha Assinar digitalmente e confirme no aplicativo gov.br. Depois baixe o arquivo assinado. Não use a opção imprimir para salvar, porque ela tira a assinatura.</span>
+        <div class="actions"><a class="btn primary" href="${ASSINADOR}" target="_blank" rel="noopener noreferrer">Abrir o assinador do gov.br</a></div></li>
+      <li><b>Envie aqui o PDF assinado</b>
+        ${previa ? '<span class="note">Aqui o cliente escolhe o arquivo e envia.</span>' : `<form id="f-assinado"><div class="field"><label for="c-assinado">Contrato assinado</label><input type="file" id="c-assinado" accept="application/pdf,.pdf">
+          <small>Fica registrado o seu nome, a data e a hora do envio.</small></div>
+          <div class="actions"><button class="btn dark" type="submit">Enviar contrato assinado</button></div></form>`}</li>
+    </ol></div>`;
+}
+function itemDocCliente(d){
+  return `<li><span>${esc(d.titulo)}<br><span class="note">Enviado em ${esc(d.data)}${d.tamanho ? ' · ' + tamanhoTxt(d.tamanho) : ''}</span></span>
+    <span class="bts"><button class="btn sm" type="button" data-abrir="${esc(d.id)}">Abrir</button><button class="btn sm" type="button" data-baixar="${esc(d.id)}">Baixar</button></span></li>`;
+}
+function docsClienteHTML(p){
+  const cs = contratos(p), ds = docsArquivo(p);
+  if (!cs.length && !ds.length) return '<p class="note" style="margin-top:8px">Nenhum documento ainda.</p>';
+  const linhaC = c => {
+    const ass = c.assinadoDoc ? docPorId(p, c.assinadoDoc) : null;
+    const st = c.status === 'aguardando' ? 'Aguardando a sua assinatura.'
+      : c.status === 'assinado' ? `Assinado por ${esc(c.assinadoPor)} em ${esc(c.assinadoEm)}. A ${esc(ARQ)} confere a assinatura.`
+      : `Assinado por ${esc(c.assinadoPor)} em ${esc(c.assinadoEm)}. Assinatura conferida pela ${esc(ARQ)}.`;
+    return `<li><span>${esc(c.titulo)}<br><span class="note">${st}</span></span>
+      <span class="bts"><button class="btn sm" type="button" data-abrir="${esc(c.id)}">Abrir</button>${ass ? `<button class="btn sm" type="button" data-abrir="${esc(ass.id)}">Via assinada</button>` : ''}</span></li>`;
+  };
+  return `${cs.length ? `<p class="fgroup">Contratos</p><ul class="files">${cs.map(linhaC).join('')}</ul>` : ''}
+    ${ds.length ? `<p class="fgroup">Documentos</p><ul class="files">${ds.map(itemDocCliente).join('')}</ul>` : ''}`;
+}
+
+// Arquiteta
+function driveLinhaHTML(p){
+  const noSite = (p.docs||[]).filter(d => d.onde === 'site').length;
+  if (!DRIVE || DRIVE.erro) return `<p class="note">Não consegui ver agora a ligação com o Google Drive. Os arquivos ficam guardados no site.</p>`;
+  if (!DRIVE.configurado) return `<p class="note">Os arquivos ficam guardados no site por enquanto. A ligação com o Google Drive da CM está pronta e falta autorizar a conta Google.</p>`;
+  if (!DRIVE.ligado) return `<p class="note">Os arquivos ficam guardados no site por enquanto. Ligue o Google Drive da CM para eles irem direto para lá.</p>
+    <div class="actions"><button class="btn" type="button" id="b-drive-ligar">Ligar ao Google Drive</button></div>`;
+  return `<p class="note">Ligado ao Google Drive${DRIVE.email ? ' de ' + esc(DRIVE.email) : ''}. Os arquivos vão para a pasta CM Arquitetura e Interiores (site), uma subpasta por projeto. O cliente abre pelo site, sem acesso ao seu Drive.</p>
+    <div class="actions">${DRIVE.pasta ? `<a class="btn sm" href="${esc(DRIVE.pasta)}" target="_blank" rel="noopener noreferrer">Abrir pasta no Drive</a>` : ''}
+    ${noSite ? `<button class="btn sm" type="button" id="b-drive-sinc">Levar ${noSite} ${noSite > 1 ? 'arquivos' : 'arquivo'} ao Drive</button>` : ''}
+    <button class="btn sm" type="button" id="b-drive-desligar">Desligar o Drive</button></div>`;
+}
+function pillContrato(c){
+  if (c.status === 'aguardando') return '<span class="pill c">Vez do cliente</span>';
+  if (c.status === 'assinado') return '<span class="pill a">Conferir assinatura</span>';
+  return '<span class="pill o">Conferido</span>';
+}
+function itemContratoArq(p, c){
+  const ass = c.assinadoDoc ? docPorId(p, c.assinadoDoc) : null;
+  const via = c.via === 'app' ? 'pelo app' : c.via === 'Reunião' ? 'entregue na reunião' : `chegou por ${esc(c.via)}`;
+  const fora = abertoFora === c.id;
+  return `<li class="doc"><div class="dh"><b>${esc(c.titulo)}</b>${pillContrato(c)}</div>
+    <p class="note">Enviado em ${esc(c.data)}${c.onde === 'drive' ? ' · no Drive' : ' · no site'}</p>
+    ${c.status !== 'aguardando' ? `<p>Assinado por ${esc(c.assinadoPor)} em ${esc(c.assinadoEm)}, ${via}.${c.status === 'conferido' ? ` Conferido em ${esc(c.conferido)}.` : ''}</p>` : ''}
+    ${c.tem === false ? '<p class="warnmsg">O PDF devolvido parece não ter assinatura digital. Confira no validador antes de aceitar.</p>' : ''}
+    <div class="actions">
+      <button class="btn sm" type="button" data-abrir="${esc(c.id)}">Abrir contrato</button>
+      ${ass ? `<button class="btn sm" type="button" data-abrir="${esc(ass.id)}">Abrir via assinada</button>` : ''}
+      ${c.status === 'assinado' ? `<a class="btn sm" href="${VALIDADOR}" target="_blank" rel="noopener noreferrer">Validador do gov.br</a>
+        <button class="btn sm primary" type="button" data-conferir="${esc(c.id)}">Marcar como conferido</button>` : ''}
+      ${c.status === 'aguardando' && !fora ? `<button class="btn sm" type="button" data-fora="${esc(c.id)}">Recebi assinado por fora</button>` : ''}
+    </div>
+    ${c.status === 'aguardando' && fora ? `<form id="f-fora" data-contrato="${esc(c.id)}">
+      <div class="field"><label for="o-arq">PDF assinado</label><input type="file" id="o-arq" accept="application/pdf,.pdf"></div>
+      <fieldset><legend>Por onde chegou</legend><div class="choice">
+        <label><input type="radio" name="o-via" id="o-wpp" checked>WhatsApp</label>
+        <label><input type="radio" name="o-via" id="o-mail">E-mail</label>
+        <label><input type="radio" name="o-via" id="o-reu">Reunião</label></div></fieldset>
+      <div class="field"><label for="o-quem">Quem assinou</label><input type="text" id="o-quem" value="${esc(p.cliente)}"></div>
+      <div class="field"><label for="o-data">Data</label><input type="date" id="o-data" value="${hojeISO()}"></div>
+      <div class="actions"><button class="btn" type="button" id="b-fora-cancelar">Cancelar</button><button class="btn dark" type="submit">Registrar via assinada</button></div>
+    </form>` : ''}
+    <button class="btn link perigo" type="button" data-apagar="${esc(c.id)}">Excluir contrato</button></li>`;
+}
+function docsArqHTML(p){
+  const cs = contratos(p), ds = docsArquivo(p);
+  return `<div class="card"><h2>Contratos e documentos</h2>
+    ${driveLinhaHTML(p)}
+    ${cs.length ? `<p class="fgroup">Contratos</p><ul class="docs">${cs.map(c => itemContratoArq(p, c)).join('')}</ul>` : ''}
+    ${ds.length ? `<p class="fgroup">Documentos</p><ul class="files">${ds.map(d => `<li><span>${esc(d.titulo)}<br><span class="note">${esc(d.data)}${d.tamanho ? ' · ' + tamanhoTxt(d.tamanho) : ''}${d.onde === 'drive' ? ' · no Drive' : ' · no site'}</span></span>
+      <span class="bts"><button class="btn sm" type="button" data-abrir="${esc(d.id)}">Abrir</button><button class="btn link perigo" type="button" data-apagar="${esc(d.id)}">Excluir</button></span></li>`).join('')}</ul>` : ''}
+    <h3 style="margin-top:18px">Enviar ao cliente</h3>
+    <form id="f-doc">
+      <fieldset><legend>O que é</legend><div class="choice">
+        <label><input type="radio" name="d-tipo" id="d-contrato" checked>Contrato para assinar</label>
+        <label><input type="radio" name="d-tipo" id="d-arquivo">Documento para ver</label></div></fieldset>
+      <div class="field"><label for="d-titulo">Nome que o cliente vê</label><input type="text" id="d-titulo" data-d placeholder="Ex.: Contrato de prestação de serviços"></div>
+      <div class="field"><label for="d-arq">Arquivo</label><input type="file" id="d-arq"><small>Contrato em PDF. Documentos podem ser PDF, imagem, planilha ou outro arquivo. Até 25 MB.</small></div>
+      <div class="actions"><button class="btn dark" type="submit">Enviar ao cliente</button></div>
+    </form>
+    ${legalHTML()}</div>`;
+}
+function ligarDocs(p){
+  doc.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => { const d = docPorId(p, b.dataset.abrir); d && abrirDoc(d, false); });
+  doc.querySelectorAll('[data-baixar]').forEach(b => b.onclick = () => { const d = docPorId(p, b.dataset.baixar); d && abrirDoc(d, true); });
+  const fa = $('f-assinado');
+  if (fa) fa.onsubmit = ev => {
+    ev.preventDefault(); const c = contratoPendente(p); const f = $('c-assinado').files?.[0];
+    if (!f) { aviso('Escolha o PDF assinado que você baixou do gov.br.', true); return; }
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { aviso('Envie o arquivo em PDF que o gov.br gerou.', true); return; }
+    const enviar = tem => acao(async () => {
+      const caminho = await subirArquivo(p.id, f, true);
+      const id = await q(sb.rpc('enviar_contrato_assinado', {p_contrato:c.id, p_caminho:caminho, p_nome:f.name.toLowerCase().endsWith('.pdf') ? f.name : f.name + '.pdf', p_tamanho:f.size, p_tem_assinatura:tem}));
+      await levarAoDrive([id]);
+    }, `Contrato assinado enviado. A ${ARQ} vai conferir.`).then(() => win.scrollTo?.({top:0, behavior:'smooth'}));
+    temAssinaturaDigital(f).then(tem => {
+      if (tem === false) confirmar('Este PDF parece não ter a assinatura do gov.br', 'Confira se você baixou o arquivo depois de assinar, e não usou a opção imprimir. Se tiver certeza de que é o arquivo assinado, pode enviar assim mesmo.', 'Enviar assim mesmo', () => enviar(false));
+      else enviar(tem);
+    });
+  };
+  const fd = $('f-doc');
+  if (fd) fd.onsubmit = ev => {
+    ev.preventDefault(); const contrato = $('d-contrato').checked; const f = $('d-arq').files?.[0]; const titulo = $('d-titulo').value.trim();
+    if (!f) { aviso('Escolha o arquivo.', true); return; }
+    if (contrato && !/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { aviso('O contrato precisa ser PDF para o cliente assinar no gov.br.', true); return; }
+    if (f.size > LIMITE) { aviso('O arquivo passa de 25 MB.', true); return; }
+    const t = titulo || (contrato ? 'Contrato' : f.name);
+    confirmar(contrato ? `Enviar o ${t} para ${p.cliente} assinar?` : `Liberar ${t} para ${p.cliente}?`,
+      contrato ? `${p.cliente.split(' ')[0]} vê o contrato no app com o passo a passo para assinar pelo gov.br e devolver o PDF assinado.` : `${p.cliente.split(' ')[0]} vê e baixa o documento no app.`,
+      contrato ? 'Enviar contrato' : 'Liberar documento', () => acao(async () => {
+        const caminho = await subirArquivo(p.id, f, false);
+        const id = await q(sb.rpc('registrar_documento', {p_projeto:p.id, p_tipo:contrato ? 'contrato' : 'arquivo', p_titulo:t, p_caminho:caminho, p_nome:f.name, p_mime:f.type || null, p_tamanho:f.size}));
+        delete drafts['d-titulo'];
+        if (DRIVE && DRIVE.ligado && !(await levarAoDrive([id]))) aviso('Enviado, mas ficou guardado no site: o Drive não respondeu. Use Levar ao Drive depois.', true);
+      }, contrato ? 'Contrato enviado. Veja como ficou em Ver como o cliente.' : 'Documento liberado.'));
+  };
+  doc.querySelectorAll('[data-conferir]').forEach(b => b.onclick = () => { const c = docPorId(p, b.dataset.conferir);
+    confirmar('Marcar a assinatura como conferida?', `Use depois de abrir a via assinada no validador do gov.br e ver a assinatura de ${c.assinadoPor} como válida.`, 'Marcar como conferido',
+      () => acao(() => q(sb.rpc('conferir_contrato', {p_contrato:c.id})), 'Assinatura conferida.')); });
+  doc.querySelectorAll('[data-fora]').forEach(b => b.onclick = () => { abertoFora = b.dataset.fora; render(); $('o-arq')?.focus(); });
+  const bfc = $('b-fora-cancelar'); if (bfc) bfc.onclick = () => { abertoFora = null; render(); };
+  const ff = $('f-fora');
+  if (ff) ff.onsubmit = ev => {
+    ev.preventDefault(); const f = $('o-arq').files?.[0]; const cid = ff.dataset.contrato;
+    if (!f) { aviso('Escolha o PDF assinado.', true); return; }
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { aviso('Envie o PDF assinado.', true); return; }
+    const via = $('o-mail').checked ? 'e-mail' : $('o-reu').checked ? 'Reunião' : 'WhatsApp';
+    acao(async () => {
+      const tem = await temAssinaturaDigital(f);
+      const caminho = await subirArquivo(p.id, f, true);
+      const id = await q(sb.rpc('registrar_contrato_assinado', {p_contrato:cid, p_caminho:caminho, p_nome:f.name.toLowerCase().endsWith('.pdf') ? f.name : f.name + '.pdf', p_via:via,
+        p_quem:$('o-quem').value.trim() || p.cliente, p_data:$('o-data').value || hojeISO(), p_tamanho:f.size, p_tem_assinatura:tem}));
+      abertoFora = null;
+      if (DRIVE && DRIVE.ligado) await levarAoDrive([id]);
+    }, 'Via assinada registrada.');
+  };
+  doc.querySelectorAll('[data-apagar]').forEach(b => b.onclick = () => { const d = docPorId(p, b.dataset.apagar);
+    confirmar(`Excluir ${d.titulo}?`, `Sai do app${d.tipo === 'contrato' ? ', junto com a via assinada' : ''}. ${d.onde === 'drive' ? 'No Google Drive, o arquivo vai para a lixeira.' : 'O arquivo é apagado do site.'} Não dá para desfazer pelo app.`, 'Excluir',
+      () => acao(async () => {
+        const r = await q(sb.rpc('apagar_documento', {p_id:d.id}));
+        if (r.caminhos?.length) await sb.storage.from('documentos').remove(r.caminhos);
+        if (r.drive_ids?.length) await funcao('lixeira', {drive_ids:r.drive_ids}).catch(() => {});
+      }, 'Documento excluído.')); });
+  const bl = $('b-drive-ligar');
+  if (bl) bl.onclick = async () => { try { const r = await funcao('ligar'); win.location.href = r.url; } catch (e) { aviso(erroTexto(e), true); } };
+  const bdl = $('b-drive-desligar');
+  if (bdl) bdl.onclick = () => confirmar('Desligar o Google Drive?', 'Os arquivos que já estão no Drive continuam lá, mas o cliente deixa de abrir pelo site até você ligar de novo. Os próximos envios ficam guardados no site.', 'Desligar',
+    () => acao(async () => { await funcao('desligar'); await carregarDrive(); }, 'Google Drive desligado.'));
+  const bs = $('b-drive-sinc');
+  if (bs) bs.onclick = () => acao(async () => {
+    const r = await funcao('sincronizar');
+    const falhas = (r.resultados||[]).filter(x => !x.ok).length;
+    if (!r.ok) throw new Error('O Google Drive não respondeu. Tente de novo mais tarde.');
+    if (falhas) throw new Error(`${falhas} ${falhas > 1 ? 'arquivos não foram' : 'arquivo não foi'} para o Drive. Tente de novo mais tarde.`);
+  }, 'Arquivos levados ao Google Drive.');
+}
+
 function htmlCliente(p, previa){
   const k = vez(p); const v = ultimaV(p);
   let etapaCard = '';
@@ -174,9 +409,10 @@ function htmlCliente(p, previa){
   return `
   <div class="hello"><div><p>Olá, ${esc(p.cliente.split(' ')[0])}</p><h1>${esc(p.imovel)}</h1><p>${esc(p.tipo)} · etapa atual: <b>${p.etapa>=7 ? 'Projeto entregue' : esc(ETAPAS[p.etapa].c)}</b></p></div>${varios}</div>
   <div class="grid">
-    <div class="stack">${statusCliente(p)}${etapaCard}</div>
+    <div class="stack">${contratoClienteHTML(p, previa)}${statusCliente(p)}${etapaCard}</div>
     <div class="stack">
       <div class="card"><h2>Seu caminho</h2>${caminhoCliente(p)}</div>
+      <div class="card"><h2>Contratos e documentos</h2>${docsClienteHTML(p)}</div>
       <div class="card"><h2>Arquivos liberados</h2>${arquivosHTML(p, true)}</div>
       <div class="card"><h2>Histórico</h2>${histHTML(p)}</div>
     </div>
@@ -187,6 +423,7 @@ function renderCliente(){
   if (!P) { box.innerHTML = `<div class="card vazio"><h2>Seu projeto ainda não aparece aqui</h2><p>A ${esc(ARQ)} liga o seu acesso ao projeto depois da assinatura do contrato. Se já assinou, fale com ela.</p></div>`; return; }
   const p = P; box.innerHTML = htmlCliente(p, false);
   const sp = $('sel-proj'); if (sp) sp.onchange = e => { sel = e.target.value; acao(async () => {}); };
+  ligarDocs(p);
   if (!$('b-aprovar')) return;
   const v = ultimaV(p);
   $('b-aprovar').onclick = () => confirmar(`Aprovar o ${v.titulo}?`, 'Esta versão passa a valer para o projeto. Fica registrado o seu nome, a data e a hora da aprovação.', 'Confirmar aprovação',
@@ -203,6 +440,7 @@ function renderCliente(){
 
 /* ---------- Visão da arquiteta ---------- */
 function pillDe(x){
+  if ((CONTR[x.id]||[]).includes('assinado')) return '<span class="pill a">Conferir contrato</span>';
   if (x.etapa >= 8) return '<span class="pill o">Entregue</span>';
   if (x.etapa === 4 && ULT[x.id] === 'pendente') return '<span class="pill c">Vez do cliente</span>';
   if (x.etapa === 4 && ULT[x.id] === 'aprovada') return '<span class="pill a">Confirmar avanço</span>';
@@ -321,11 +559,12 @@ function renderArquiteta(){
           <div class="field"><label for="r-obs">Observação</label><textarea id="r-obs" data-d placeholder="Obrigatória se pediu ajuste"></textarea></div>
           <div class="actions"><button class="btn dark" type="submit">Registrar resposta</button></div>
         </form></div>` : ''}
+      ${docsArqHTML(p)}
       <div class="card"><h2>Arquivos liberados</h2>${arquivosHTML(p, false)}</div>
       <div class="card"><button class="btn link perigo" type="button" id="b-excluir">Excluir este projeto</button></div>
     </div>
   </div>`;
-  ligarComum(); restaurarDrafts();
+  ligarComum(); restaurarDrafts(); ligarDocs(p);
   doc.querySelectorAll('[data-sub]').forEach(c => c.onchange = async () => {
     const item = subs[+c.dataset.sub]; const et = p.etapa + 1;
     try {
@@ -388,8 +627,12 @@ function renderArquiteta(){
   const bc = $('b-copiar');
   if (bc) bc.onclick = async () => { try { await win.navigator.clipboard.writeText($('a-msg').value); aviso('Mensagem copiada. Cole no WhatsApp do cliente.'); } catch { $('a-msg').select(); aviso('Selecione o texto e copie.', true); } };
   const bo = $('b-ok-senha'); if (bo) bo.onclick = () => { senhaMostrada = null; render(); };
-  $('b-excluir').onclick = () => confirmar('Excluir este projeto?', `Apaga o projeto de ${p.cliente}, com versões, arquivos e histórico. Não dá para desfazer. O login do cliente continua existindo.`, 'Excluir projeto',
-    () => acao(async () => { await q(sb.from('projetos').delete().eq('id', p.id)); sel = null; }, 'Projeto excluído.'));
+  $('b-excluir').onclick = () => confirmar('Excluir este projeto?', `Apaga o projeto de ${p.cliente}, com versões, arquivos, contratos e histórico. Não dá para desfazer. O login do cliente continua existindo.${(p.docs||[]).some(d => d.onde === 'drive') ? ' Os arquivos que já estão no Google Drive continuam lá.' : ''}`, 'Excluir projeto',
+    () => acao(async () => {
+      const cams = (p.docs||[]).map(d => d.caminho).filter(Boolean);
+      await q(sb.from('projetos').delete().eq('id', p.id)); sel = null;
+      if (cams.length) await sb.storage.from('documentos').remove(cams);
+    }, 'Projeto excluído.'));
 }
 function enderecoSite(){ const o = win.location?.origin || ''; return o && !/^(file|null)/.test(o) ? `${o}/app/` : 'https://cmarquiteturaeinteriores.com.br/app/'; }
 function ligarComum(){
@@ -430,8 +673,14 @@ function render(){
   $('aba-painel').setAttribute('aria-current', prev ? 'false' : 'page');
   $('aba-cliente').setAttribute('aria-current', prev ? 'page' : 'false');
   $('v-arquiteta').hidden = prev; $('v-cliente').hidden = !prev;
-  if (prev) $('v-cliente').innerHTML = P ? `<p class="faixa">Prévia: é assim que ${esc(P.cliente)} vê o projeto.</p>${htmlCliente(P, true)}` : '<div class="card"><p>Escolha um projeto no painel.</p></div>';
+  if (prev) { $('v-cliente').innerHTML = P ? `<p class="faixa">Prévia: é assim que ${esc(P.cliente)} vê o projeto.</p>${htmlCliente(P, true)}` : '<div class="card"><p>Escolha um projeto no painel.</p></div>'; if (P) ligarDocs(P); }
   else renderArquiteta();
+}
+function voltaDoGoogle(){
+  const m = String(win.location?.search || '').match(/[?&]drive=(\w+)/); if (!m) return;
+  const txt = {ok:'Google Drive ligado. Os próximos arquivos vão direto para lá.', cancelado:'A ligação com o Google Drive foi cancelada.', expirou:'O pedido de ligação expirou. Tente Ligar ao Google Drive de novo.', erro:'Não consegui ligar o Google Drive. Tente de novo.'}[m[1]];
+  if (txt) aviso(txt, m[1] !== 'ok');
+  try { win.history.replaceState(null, '', win.location.pathname); } catch { /* sem histórico */ }
 }
 async function entrarComSessao(session){
   if (!session) { EU = null; render(); return; }
@@ -440,7 +689,10 @@ async function entrarComSessao(session){
     if (!perf) { EU = {nome: session.user.email || 'Cliente', papel:'cliente'}; ETAPAS = []; LISTA = []; P = null; render(); return; }
     EU = perf; if (perf.papel === 'arquiteta') ARQ = perf.nome.split(' ')[0];
     else ARQ = 'Carol'; // o cliente não lê o perfil da arquiteta
-    await carregarBase(); await recarregar();
+    await carregarBase();
+    if (perf.papel === 'arquiteta') await carregarDrive();
+    await recarregar();
+    voltaDoGoogle();
   } catch (e) { aviso(erroTexto(e), true); }
 }
 
